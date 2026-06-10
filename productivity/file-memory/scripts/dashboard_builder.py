@@ -4,9 +4,16 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
+from html import escape as html_escape
 from pathlib import Path
+
+DATA_PLACEHOLDER = (
+    'const MEMORY_DATA = {"files":[],"sessions":[],'
+    '"project_root":"","file_count":0,"session_count":0};'
+)
 
 
 def _memory_dir(root: str) -> Path:
@@ -32,15 +39,16 @@ def _load_data(root: str, limit_files: int, limit_sessions: int) -> dict:
                 pass
     full_files = full_files[:limit_files]
 
-    # Load sessions (most recent first)
+    # Load sessions, sorted by their recorded start time (most recent first)
     sessions_dir = mem_dir / "sessions"
     sessions = []
     if sessions_dir.exists():
-        for p in sorted(sessions_dir.glob("sess-*.json"), reverse=True):
+        for p in sessions_dir.glob("sess-*.json"):
             try:
                 sessions.append(json.loads(p.read_text()))
             except Exception:
                 pass
+    sessions.sort(key=lambda s: s.get("started_at") or "", reverse=True)
     sessions = sessions[:limit_sessions]
 
     return {
@@ -65,15 +73,25 @@ def build_dashboard(root: str, out: str, title: str | None, limit_files: int, li
 
     html = template_path.read_text(encoding="utf-8")
 
-    # Inject title
-    html = html.replace("<title>AI File Memory Dashboard</title>", f"<title>{dash_title}</title>")
-
-    # Inject data by replacing the placeholder line
-    data_script = f"const MEMORY_DATA = {json.dumps(data, indent=2)};"
-    html = html.replace(
-        'const MEMORY_DATA = {"files":[],"sessions":[],"project_root":"","file_count":0,"session_count":0};',
-        data_script,
+    # Inject title (regex so it survives template title edits)
+    html = re.sub(
+        r"<title>.*?</title>",
+        f"<title>{html_escape(dash_title)}</title>",
+        html,
+        count=1,
+        flags=re.DOTALL,
     )
+
+    # Inject data by replacing the placeholder line; fail loudly if it's gone
+    if DATA_PLACEHOLDER not in html:
+        print(
+            "error: MEMORY_DATA placeholder not found in dashboard template — "
+            "the template was edited and data cannot be injected",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    data_script = f"const MEMORY_DATA = {json.dumps(data, indent=2)};"
+    html = html.replace(DATA_PLACEHOLDER, data_script)
 
     out_path = Path(out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

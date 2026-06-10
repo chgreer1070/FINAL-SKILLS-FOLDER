@@ -25,8 +25,22 @@ def _now() -> str:
 def _make_slug(filepath: str) -> str:
     norm = filepath.replace("\\", "/").lower().lstrip("./")
     slug = norm.replace("/", "-").replace(".", "-").strip("-")
-    # Ensure uniqueness for edge cases with a short hash suffix only on collision
     return slug or hashlib.md5(filepath.encode()).hexdigest()[:8]
+
+
+def _resolve_slug(root: str, filepath: str) -> str:
+    """Resolve the slug for a path, appending a short path-hash suffix when the
+    base slug is already taken by a different path (e.g. src/app.py vs src/app-py)."""
+    base = _make_slug(filepath)
+    p = _files_dir(root) / f"{base}.json"
+    if p.exists():
+        try:
+            existing = json.loads(p.read_text())
+            if existing.get("path") and existing["path"] != filepath:
+                return f"{base}-{hashlib.md5(filepath.encode()).hexdigest()[:6]}"
+        except (json.JSONDecodeError, OSError):
+            pass
+    return base
 
 
 def _index_path(root: str) -> Path:
@@ -71,7 +85,8 @@ def _write_file_entry(root: str, slug: str, entry: dict) -> None:
     tmp.rename(p)
 
 
-def _update_index_entry(root: str, slug: str, filepath: str, label: str, tags: list) -> None:
+def _update_index_entry(root: str, slug: str, filepath: str, label: str, tags: list,
+                        importance: str = "normal") -> None:
     index = _read_index(root)
     now = _now()
     existing = next((f for f in index["files"] if f["slug"] == slug), None)
@@ -79,6 +94,7 @@ def _update_index_entry(root: str, slug: str, filepath: str, label: str, tags: l
         existing["last_seen"] = now
         existing["label"] = label
         existing["tag_summary"] = tags[:3]
+        existing["importance"] = importance
     else:
         index["files"].append({
             "slug": slug,
@@ -88,6 +104,7 @@ def _update_index_entry(root: str, slug: str, filepath: str, label: str, tags: l
             "first_seen": now,
             "session_count": 1,
             "tag_summary": tags[:3],
+            "importance": importance,
         })
         index["file_count"] = len(index["files"])
     index["last_updated"] = now
@@ -96,7 +113,7 @@ def _update_index_entry(root: str, slug: str, filepath: str, label: str, tags: l
 
 def cmd_remember(args: argparse.Namespace) -> None:
     filepath = args.file.replace("\\", "/")
-    slug = _make_slug(filepath)
+    slug = _resolve_slug(args.root, filepath)
     now = _now()
 
     existing = _read_file_entry(args.root, slug)
@@ -129,30 +146,31 @@ def cmd_remember(args: argparse.Namespace) -> None:
         })
 
     _write_file_entry(args.root, slug, entry)
-    _update_index_entry(args.root, slug, filepath, entry["label"], tags)
+    _update_index_entry(args.root, slug, filepath, entry["label"], tags, entry["importance"])
     print(slug)
 
 
 def cmd_update(args: argparse.Namespace) -> None:
     filepath = args.file.replace("\\", "/")
-    slug = _make_slug(filepath)
+    slug = _resolve_slug(args.root, filepath)
     existing = _read_file_entry(args.root, slug)
     if not existing:
         print(f"error: no memory entry for '{args.file}'. Use 'remember' first.", file=sys.stderr)
         sys.exit(1)
+    now = _now()
     existing["notes"].append({
-        "timestamp": _now(),
+        "timestamp": now,
         "session_id": args.session_id or "",
         "note": args.note,
     })
-    existing["last_seen"] = _now()
+    existing["last_seen"] = now
     _write_file_entry(args.root, slug, existing)
     print("note added")
 
 
 def cmd_log_change(args: argparse.Namespace) -> None:
     filepath = args.file.replace("\\", "/")
-    slug = _make_slug(filepath)
+    slug = _resolve_slug(args.root, filepath)
     existing = _read_file_entry(args.root, slug)
     if not existing:
         # Auto-create a minimal entry
@@ -193,7 +211,7 @@ def cmd_log_change(args: argparse.Namespace) -> None:
 
 def cmd_show(args: argparse.Namespace) -> None:
     filepath = args.file.replace("\\", "/")
-    slug = _make_slug(filepath)
+    slug = _resolve_slug(args.root, filepath)
     entry = _read_file_entry(args.root, slug)
     if not entry:
         print(f"error: no memory entry for '{args.file}'", file=sys.stderr)
@@ -204,26 +222,20 @@ def cmd_show(args: argparse.Namespace) -> None:
 def cmd_list(args: argparse.Namespace) -> None:
     index = _read_index(args.root)
     files = index.get("files", [])
-    if args.importance:
+    if args.importance or args.tag:
         files_dir = _files_dir(args.root)
-        filtered = []
+        kept = []
         for f in files:
             entry_path = files_dir / f"{f['slug']}.json"
-            if entry_path.exists():
-                e = json.loads(entry_path.read_text())
-                if e.get("importance") == args.importance:
-                    filtered.append(f)
-        files = filtered
-    if args.tag:
-        files_dir = _files_dir(args.root)
-        tagged = []
-        for f in files:
-            entry_path = files_dir / f"{f['slug']}.json"
-            if entry_path.exists():
-                e = json.loads(entry_path.read_text())
-                if args.tag in e.get("tags", []):
-                    tagged.append(f)
-        files = tagged
+            if not entry_path.exists():
+                continue
+            e = json.loads(entry_path.read_text())
+            if args.importance and e.get("importance") != args.importance:
+                continue
+            if args.tag and args.tag not in e.get("tags", []):
+                continue
+            kept.append(f)
+        files = kept
     limit = args.limit or len(files)
     files = files[:limit]
     if not files:
@@ -237,7 +249,7 @@ def cmd_list(args: argparse.Namespace) -> None:
 
 def cmd_forget(args: argparse.Namespace) -> None:
     filepath = args.file.replace("\\", "/")
-    slug = _make_slug(filepath)
+    slug = _resolve_slug(args.root, filepath)
     p = _files_dir(args.root) / f"{slug}.json"
     if not p.exists():
         print(f"error: no memory entry for '{args.file}'", file=sys.stderr)

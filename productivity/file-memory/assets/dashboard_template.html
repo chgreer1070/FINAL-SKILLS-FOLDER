@@ -134,6 +134,19 @@
 // DATA_INJECTION_POINT — replaced by dashboard_builder.py
 const MEMORY_DATA = {"files":[],"sessions":[],"project_root":"","file_count":0,"session_count":0};
 
+function esc(v) {
+  return String(v ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function impLevel(v) {
+  return v === "high" || v === "low" ? v : "normal";
+}
+
 function relTime(iso) {
   if (!iso) return "—";
   const d = new Date(iso), now = new Date();
@@ -153,14 +166,14 @@ function dur(s, e) {
 
 function renderKPIs() {
   const d = MEMORY_DATA;
-  const most_active = (d.files || []).sort((a,b) => (b.session_count||0)-(a.session_count||0))[0];
+  const most_active = [...(d.files || [])].sort((a,b) => (b.session_count||0)-(a.session_count||0))[0];
   const kpis = [
     {val: d.file_count || (d.files||[]).length, label: "Files Remembered"},
     {val: d.session_count || (d.sessions||[]).length, label: "Sessions Logged"},
-    {val: most_active ? most_active.path.split("/").pop() : "—", label: "Most Active"},
+    {val: most_active ? (most_active.path||"").split("/").pop() : "—", label: "Most Active"},
   ];
   document.getElementById("kpi-row").innerHTML = kpis.map(k =>
-    `<div class="kpi"><span class="kpi-val">${k.val}</span><span class="kpi-label">${k.label}</span></div>`
+    `<div class="kpi"><span class="kpi-val">${esc(k.val)}</span><span class="kpi-label">${esc(k.label)}</span></div>`
   ).join("");
   document.getElementById("dash-project").textContent = d.project_root || "";
 }
@@ -182,21 +195,22 @@ function renderFiles() {
   const tbody = document.getElementById("files-body");
   tbody.innerHTML = files.map((f, i) => {
     const tags = (f.tags || f.tag_summary || []);
-    const visible = tags.slice(0,3).map(t=>`<span class="tag">${t}</span>`).join(" ");
+    const visible = tags.slice(0,3).map(t=>`<span class="tag">${esc(t)}</span>`).join(" ");
     const more = tags.length > 3 ? `<span class="tag-more">+${tags.length-3}</span>` : "";
-    const badge = `<span class="badge badge-${f.importance||'normal'}">${f.importance||'normal'}</span>`;
-    const summary = (f.summary||f.label||"").slice(0,70) + ((f.summary||"").length>70?"…":"");
+    const imp = impLevel(f.importance);
+    const badge = `<span class="badge badge-${imp}">${imp}</span>`;
+    const summary = esc((f.summary||f.label||"").slice(0,70) + ((f.summary||"").length>70?"…":""));
     const hist = (f.change_history||[]).slice(-5).reverse().map(h=>
-      `<div class="history-item"><span class="history-date">${(h.timestamp||"").slice(0,10)}</span> — ${h.change_type}: ${h.description}</div>`
+      `<div class="history-item"><span class="history-date">${esc((h.timestamp||"").slice(0,10))}</span> — ${esc(h.change_type)}: ${esc(h.description)}</div>`
     ).join("") || "<span style='color:#64748b;font-size:0.78rem'>No changes recorded yet</span>";
     const notes = (f.notes||[]).slice(-5).reverse().map(n=>
-      `<div class="history-item"><span class="history-date">${(n.timestamp||"").slice(0,10)}</span> ${n.note}</div>`
+      `<div class="history-item"><span class="history-date">${esc((n.timestamp||"").slice(0,10))}</span> ${esc(n.note)}</div>`
     ).join("") || "<span style='color:#64748b;font-size:0.78rem'>No notes yet</span>";
     return `
       <tr onclick="toggleRow(${i})" style="cursor:pointer">
-        <td><span class="path">${f.path}</span></td>
+        <td><span class="path">${esc(f.path)}</span></td>
         <td>${badge}</td>
-        <td style="font-family:var(--mono);font-size:0.78rem;white-space:nowrap">${relTime(f.last_seen)}</td>
+        <td style="font-family:var(--mono);font-size:0.78rem;white-space:nowrap">${esc(relTime(f.last_seen))}</td>
         <td><div class="tags">${visible}${more}</div></td>
         <td class="summary-cell">${summary}</td>
       </tr>
@@ -218,15 +232,15 @@ function renderSessions() {
   const sessions = (MEMORY_DATA.sessions || []).slice(0, 10);
   document.getElementById("sessions-count").textContent = sessions.length;
   document.getElementById("sessions-list").innerHTML = sessions.map(s => {
-    const files = (s.files_touched||[]).map(f=>`<div class="sess-file">${f.action} — ${f.path}</div>`).join("");
-    const decisions = (s.decisions||[]).map(d=>`<div class="sess-decision"><strong>${d.decision}</strong>: ${d.rationale}</div>`).join("");
-    const outcomes = (s.outcomes||[]).map(o=>`<div class="sess-outcome">${o}</div>`).join("");
+    const files = (s.files_touched||[]).map(f=>`<div class="sess-file">${esc(f.action)} — ${esc(f.path)}</div>`).join("");
+    const decisions = (s.decisions||[]).map(d=>`<div class="sess-decision"><strong>${esc(d.decision)}</strong>: ${esc(d.rationale)}</div>`).join("");
+    const outcomes = (s.outcomes||[]).map(o=>`<div class="sess-outcome">${esc(o)}</div>`).join("");
     return `<details>
       <summary>
-        <span class="sess-goal">${s.goal||s.session_id}</span>
+        <span class="sess-goal">${esc(s.goal||s.session_id)}</span>
         <span class="sess-meta">
-          <span>${(s.session_id||"").slice(0,18)}</span>
-          <span>${dur(s.started_at,s.ended_at)}</span>
+          <span>${esc((s.session_id||"").slice(0,18))}</span>
+          <span>${esc(dur(s.started_at,s.ended_at))}</span>
           <span>${(s.files_touched||[]).length} files</span>
         </span>
       </summary>
@@ -250,7 +264,7 @@ function renderTagCloud() {
   document.getElementById("tag-cloud").innerHTML = tags.map(([t,c]) => {
     const size = 0.75 + (c/max) * 0.75;
     const cls = top5.has(t) ? "cloud-tag cloud-tag-top" : "cloud-tag";
-    return `<span class="${cls}" style="font-size:${size}rem">${t} <sup style="font-size:0.6rem">${c}</sup></span>`;
+    return `<span class="${cls}" style="font-size:${size}rem">${esc(t)} <sup style="font-size:0.6rem">${c}</sup></span>`;
   }).join("");
 }
 

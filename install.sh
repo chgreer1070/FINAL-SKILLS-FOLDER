@@ -17,7 +17,8 @@ cp -r "$SKILL_SRC/." "$SKILL_DST/"
 echo "  ✓ Skill installed to $SKILL_DST"
 
 # Write global CLAUDE.md (or append if one already exists with different content)
-if [ -f "$CLAUDE_MD" ] && grep -q "File Memory" "$CLAUDE_MD" 2>/dev/null; then
+mkdir -p "$(dirname "$CLAUDE_MD")"
+if [ -f "$CLAUDE_MD" ] && grep -qF "## File Memory — Always Active" "$CLAUDE_MD" 2>/dev/null; then
   echo "  ✓ Global CLAUDE.md already contains file-memory instructions — skipping"
 else
   cat >> "$CLAUDE_MD" << 'GLOBALMD'

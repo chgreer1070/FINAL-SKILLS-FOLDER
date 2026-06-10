@@ -2,6 +2,7 @@
 """Session journal — start/end/track decisions and file touches across Claude sessions."""
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -23,6 +24,13 @@ def _session_path(root: str, session_id: str) -> Path:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _make_slug(filepath: str) -> str:
+    # Keep identical to memory_manager._make_slug so both scripts agree on slugs.
+    norm = filepath.replace("\\", "/").lower().lstrip("./")
+    slug = norm.replace("/", "-").replace(".", "-").strip("-")
+    return slug or hashlib.md5(filepath.encode()).hexdigest()[:8]
 
 
 def _next_session_id(root: str) -> str:
@@ -58,9 +66,18 @@ def _write_session(root: str, session_id: str, data: dict) -> None:
 
 def _update_index(root: str) -> None:
     index_path = _memory_dir(root) / "index.json"
-    if not index_path.exists():
-        return
-    index = json.loads(index_path.read_text())
+    if index_path.exists():
+        index = json.loads(index_path.read_text())
+    else:
+        index = {
+            "version": "1.0",
+            "last_updated": _now(),
+            "project_root": str(Path(root).resolve()),
+            "file_count": 0,
+            "session_count": 0,
+            "files": [],
+        }
+    index_path.parent.mkdir(parents=True, exist_ok=True)
     sessions_dir = _sessions_dir(root)
     count = len(list(sessions_dir.glob("sess-*.json"))) if sessions_dir.exists() else 0
     index["session_count"] = count
@@ -113,7 +130,7 @@ def cmd_add_file(args: argparse.Namespace) -> None:
     data = _read_session(args.root, args.session_id)
     already = {f["path"] for f in data["files_touched"]}
     if args.file not in already:
-        slug = args.file.replace("/", "-").replace("\\", "-").replace(".", "-").lower().lstrip("-")
+        slug = _make_slug(args.file)
         data["files_touched"].append({
             "path": args.file,
             "slug": slug,
@@ -144,7 +161,6 @@ def cmd_list(args: argparse.Namespace) -> None:
         started = s.get("started_at", "")
         ended = s.get("ended_at")
         if started and ended:
-            from datetime import datetime
             try:
                 s_dt = datetime.fromisoformat(started.replace("Z", "+00:00"))
                 e_dt = datetime.fromisoformat(ended.replace("Z", "+00:00"))

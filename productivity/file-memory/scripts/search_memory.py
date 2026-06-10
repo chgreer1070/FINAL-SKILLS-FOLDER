@@ -8,6 +8,7 @@ import os
 import pickle
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 
@@ -73,23 +74,22 @@ def tfidf_search(entries: list[dict], query: str, fields: list[str]) -> list[tup
     if not query_terms:
         return []
 
-    # IDF
+    # Tokenize each document once; keep term counts for TF and presence for IDF
     n = len(corpus)
     df: dict[str, int] = {}
-    tokenized = []
+    tokenized: list[tuple[Counter, int]] = []
     for doc in corpus:
-        toks = set(re.findall(r"\w+", doc))
-        tokenized.append(toks)
-        for t in toks:
+        words = re.findall(r"\w+", doc)
+        counts = Counter(words)
+        tokenized.append((counts, len(words)))
+        for t in counts:
             df[t] = df.get(t, 0) + 1
 
     idf = {t: math.log((n + 1) / (df.get(t, 0) + 1)) for t in query_terms}
 
     results = []
-    for i, (e, toks_set) in enumerate(zip(entries, tokenized)):
-        doc_words = re.findall(r"\w+", corpus[i])
-        tf = {t: doc_words.count(t) / (len(doc_words) or 1) for t in query_terms}
-        score = sum(tf.get(t, 0) * idf.get(t, 0) for t in query_terms)
+    for e, (counts, total) in zip(entries, tokenized):
+        score = sum((counts.get(t, 0) / (total or 1)) * idf.get(t, 0) for t in query_terms)
         if score > 0:
             results.append((score, e))
     return sorted(results, key=lambda x: x[0], reverse=True)
