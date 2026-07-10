@@ -27,6 +27,17 @@ unzip legal-contracts/ems-contract-analyzer.skill -d ./   # extract the skill di
 When extracted, every package produces a single directory matching its skill name
 (e.g. `ems-contract-analyzer/`) containing `SKILL.md` at its root.
 
+
+## Skill source
+
+Packaged `.skill` files are built from skill source trees. The source for
+`legal-contracts/contract-portfolio-organizer.skill` lives in
+[`src/contract-portfolio-organizer/`](src/contract-portfolio-organizer/) — the
+extraction/classification engine, SKILL.md, references, and its 28-fixture
+regression suite (baseline/conflict/robustness/security). Migrated from the
+`Claude-Skills-Development-WIP` repo so the package and its source live together.
+Run its tests with `pytest src/contract-portfolio-organizer/tests/`.
+
 ---
 
 ## legal-contracts
